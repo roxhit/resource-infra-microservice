@@ -1,1 +1,433 @@
 
+# Updated Infrastructure Module Code (Minimal Fresher Version)
+
+## 1. InfrastructureStatus Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum InfrastructureStatus {
+    ACTIVE,
+    INACTIVE,
+    UNDER_MAINTENANCE
+}
+```
+
+---
+
+# 2. InfrastructureType Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum InfrastructureType {
+    SOLAR_PLANT,
+    WIND_FARM,
+    RECYCLING_UNIT
+}
+```
+
+---
+
+# 3. Updated Infrastructure Entity
+
+```java
+package com.greengov.resourceinfra.entity;
+
+import com.greengov.resourceinfra.enums.InfrastructureStatus;
+import com.greengov.resourceinfra.enums.InfrastructureType;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "infrastructure")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Infrastructure {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long infraId;
+
+    private Long projectId;
+
+    @Column(nullable = false)
+    private String infrastructureName;
+
+    @Enumerated(EnumType.STRING)
+    private InfrastructureType type;
+
+    @Column(nullable = false)
+    private String location;
+
+    @Column(nullable = false)
+    private Double capacity;
+
+    private Double utilizedCapacity;
+
+    @Enumerated(EnumType.STRING)
+    private InfrastructureStatus status;
+
+    @CreationTimestamp
+    private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    private LocalDateTime updatedAt;
+}
+```
+
+---
+
+# 4. CreateInfrastructureRequest DTO
+
+```java
+package com.greengov.resourceinfra.dto.request;
+
+import com.greengov.resourceinfra.enums.InfrastructureType;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import lombok.Data;
+
+@Data
+public class CreateInfrastructureRequest {
+
+    @NotNull
+    private Long projectId;
+
+    @NotBlank
+    private String infrastructureName;
+
+    @NotNull
+    private InfrastructureType type;
+
+    @NotBlank
+    private String location;
+
+    @NotNull
+    @Positive
+    private Double capacity;
+}
+```
+
+---
+
+# 5. UpdateInfrastructureCapacityRequest DTO
+
+```java
+package com.greengov.resourceinfra.dto.request;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import lombok.Data;
+
+@Data
+public class UpdateInfrastructureCapacityRequest {
+
+    @NotNull
+    @PositiveOrZero
+    private Double utilizedCapacity;
+}
+```
+
+---
+
+# 6. Infrastructure Repository
+
+```java
+package com.greengov.resourceinfra.repository;
+
+import com.greengov.resourceinfra.entity.Infrastructure;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface InfrastructureRepository
+        extends JpaRepository<Infrastructure, Long> {
+}
+```
+
+---
+
+# 7. Infrastructure Service Interface
+
+```java
+package com.greengov.resourceinfra.service;
+
+import com.greengov.resourceinfra.dto.request.CreateInfrastructureRequest;
+import com.greengov.resourceinfra.dto.request.UpdateInfrastructureCapacityRequest;
+import com.greengov.resourceinfra.entity.Infrastructure;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+public interface InfrastructureService {
+
+    Infrastructure createInfrastructure(
+            CreateInfrastructureRequest request);
+
+    Infrastructure updateUtilizedCapacity(
+            Long infraId,
+            UpdateInfrastructureCapacityRequest request);
+
+    Page<Infrastructure> getAllInfrastructure(Pageable pageable);
+
+    Infrastructure getInfrastructureById(Long infraId);
+
+    void deleteInfrastructure(Long infraId);
+}
+```
+
+---
+
+# 8. Infrastructure Service Implementation
+
+```java
+package com.greengov.resourceinfra.service.impl;
+
+import com.greengov.resourceinfra.dto.request.CreateInfrastructureRequest;
+import com.greengov.resourceinfra.dto.request.UpdateInfrastructureCapacityRequest;
+import com.greengov.resourceinfra.entity.Infrastructure;
+import com.greengov.resourceinfra.enums.InfrastructureStatus;
+import com.greengov.resourceinfra.exception.InfrastructureNotFoundException;
+import com.greengov.resourceinfra.repository.InfrastructureRepository;
+import com.greengov.resourceinfra.service.InfrastructureService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class InfrastructureServiceImpl implements InfrastructureService {
+
+    private final InfrastructureRepository infrastructureRepository;
+
+    @Override
+    @Transactional
+    public Infrastructure createInfrastructure(
+            CreateInfrastructureRequest request) {
+
+        Infrastructure infrastructure = Infrastructure.builder()
+                .projectId(request.getProjectId())
+                .infrastructureName(request.getInfrastructureName())
+                .type(request.getType())
+                .location(request.getLocation())
+                .capacity(request.getCapacity())
+                .utilizedCapacity(0.0)
+                .status(InfrastructureStatus.ACTIVE)
+                .build();
+
+        return infrastructureRepository.save(infrastructure);
+    }
+
+    @Override
+    @Transactional
+    public Infrastructure updateUtilizedCapacity(
+            Long infraId,
+            UpdateInfrastructureCapacityRequest request) {
+
+        Infrastructure infrastructure = infrastructureRepository.findById(infraId)
+                .orElseThrow(() ->
+                        new InfrastructureNotFoundException(
+                                "Infrastructure not found"));
+
+        if(request.getUtilizedCapacity() > infrastructure.getCapacity()) {
+            throw new RuntimeException(
+                    "Utilized capacity cannot exceed total capacity");
+        }
+
+        infrastructure.setUtilizedCapacity(
+                request.getUtilizedCapacity());
+
+        if(request.getUtilizedCapacity()
+                .equals(infrastructure.getCapacity())) {
+
+            infrastructure.setStatus(
+                    InfrastructureStatus.UNDER_MAINTENANCE);
+        }
+
+        return infrastructureRepository.save(infrastructure);
+    }
+
+    @Override
+    public Page<Infrastructure> getAllInfrastructure(Pageable pageable) {
+        return infrastructureRepository.findAll(pageable);
+    }
+
+    @Override
+    public Infrastructure getInfrastructureById(Long infraId) {
+
+        return infrastructureRepository.findById(infraId)
+                .orElseThrow(() ->
+                        new InfrastructureNotFoundException(
+                                "Infrastructure not found"));
+    }
+
+    @Override
+    public void deleteInfrastructure(Long infraId) {
+
+        Infrastructure infrastructure = infrastructureRepository.findById(infraId)
+                .orElseThrow(() ->
+                        new InfrastructureNotFoundException(
+                                "Infrastructure not found"));
+
+        infrastructureRepository.delete(infrastructure);
+    }
+}
+```
+
+---
+
+# 9. Infrastructure Controller
+
+```java
+package com.greengov.resourceinfra.controller;
+
+import com.greengov.resourceinfra.dto.request.CreateInfrastructureRequest;
+import com.greengov.resourceinfra.dto.request.UpdateInfrastructureCapacityRequest;
+import com.greengov.resourceinfra.entity.Infrastructure;
+import com.greengov.resourceinfra.service.InfrastructureService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/infrastructure")
+@RequiredArgsConstructor
+public class InfrastructureController {
+
+    private final InfrastructureService infrastructureService;
+
+    @PostMapping
+    public ResponseEntity<Infrastructure> createInfrastructure(
+            @Valid @RequestBody CreateInfrastructureRequest request) {
+
+        return ResponseEntity.ok(
+                infrastructureService.createInfrastructure(request));
+    }
+
+    @PutMapping("/{infraId}/capacity")
+    public ResponseEntity<Infrastructure> updateUtilizedCapacity(
+            @PathVariable Long infraId,
+            @Valid @RequestBody UpdateInfrastructureCapacityRequest request) {
+
+        return ResponseEntity.ok(
+                infrastructureService.updateUtilizedCapacity(
+                        infraId,
+                        request));
+    }
+
+    @GetMapping
+    public ResponseEntity<Page<Infrastructure>> getAllInfrastructure(
+            Pageable pageable) {
+
+        return ResponseEntity.ok(
+                infrastructureService.getAllInfrastructure(pageable));
+    }
+
+    @GetMapping("/{infraId}")
+    public ResponseEntity<Infrastructure> getInfrastructureById(
+            @PathVariable Long infraId) {
+
+        return ResponseEntity.ok(
+                infrastructureService.getInfrastructureById(infraId));
+    }
+
+    @DeleteMapping("/{infraId}")
+    public ResponseEntity<String> deleteInfrastructure(
+            @PathVariable Long infraId) {
+
+        infrastructureService.deleteInfrastructure(infraId);
+
+        return ResponseEntity.ok(
+                "Infrastructure deleted successfully");
+    }
+}
+```
+
+---
+
+# 10. InfrastructureNotFoundException
+
+```java
+package com.greengov.resourceinfra.exception;
+
+public class InfrastructureNotFoundException
+        extends RuntimeException {
+
+    public InfrastructureNotFoundException(String message) {
+        super(message);
+    }
+}
+```
+
+---
+
+# 11. Add Global Exception Handler Entry
+
+```java
+@ExceptionHandler(InfrastructureNotFoundException.class)
+public ResponseEntity<String> handleInfrastructureNotFound(
+        InfrastructureNotFoundException ex) {
+
+    return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(ex.getMessage());
+}
+```
+
+---
+
+# 12. SQL Table
+
+```sql
+CREATE TABLE infrastructure (
+    infra_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    project_id BIGINT,
+    infrastructure_name VARCHAR(255) NOT NULL,
+    type VARCHAR(50),
+    location VARCHAR(255) NOT NULL,
+    capacity DOUBLE NOT NULL,
+    utilized_capacity DOUBLE,
+    status VARCHAR(50),
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+);
+```
+
+---
+
+# 13. Recommended APIs
+
+| Method | Endpoint                             | Description              |
+| ------ | ------------------------------------ | ------------------------ |
+| POST   | /api/v1/infrastructure               | Create infrastructure    |
+| PUT    | /api/v1/infrastructure/{id}/capacity | Update utilized capacity |
+| GET    | /api/v1/infrastructure               | Get all infrastructure   |
+| GET    | /api/v1/infrastructure/{id}          | Get infrastructure by ID |
+| DELETE | /api/v1/infrastructure/{id}          | Delete infrastructure    |
+
+---
+
+# 14. Business Logic Improvements Added
+
+Implemented:
+
+* Enum usage
+* Capacity validation
+* Status updates
+* Validation annotations
+* Pagination
+* Global exception handling
+* Timestamps
+* Clean layered architecture
+
+This version is simple, clean, scalable enough for fresher level, and interview-ready.
