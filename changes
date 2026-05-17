@@ -1,0 +1,600 @@
+# Updated Minimal Resource & Infrastructure Module Code
+
+## 1. ResourceStatus Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum ResourceStatus {
+    AVAILABLE,
+    ALLOCATED,
+    EXHAUSTED
+}
+```
+
+---
+
+# 2. ResourceType Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum ResourceType {
+    FUNDS,
+    EQUIPMENT
+}
+```
+
+---
+
+# 3. InfrastructureStatus Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum InfrastructureStatus {
+    ACTIVE,
+    INACTIVE,
+    UNDER_MAINTENANCE
+}
+```
+
+---
+
+# 4. InfrastructureType Enum
+
+```java
+package com.greengov.resourceinfra.enums;
+
+public enum InfrastructureType {
+    SOLAR_PLANT,
+    WIND_FARM,
+    RECYCLING_UNIT
+}
+```
+
+---
+
+# 5. Updated Resource Entity
+
+```java
+package com.greengov.resourceinfra.entity;
+
+import com.greengov.resourceinfra.enums.ResourceStatus;
+import com.greengov.resourceinfra.enums.ResourceType;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "resources")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Resource {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long resourceId;
+
+    private Long projectId;
+
+    @Column(nullable = false)
+    private String resourceName;
+
+    @Enumerated(EnumType.STRING)
+    private ResourceType type;
+
+    @Column(nullable = false)
+    private Double totalQuantity;
+
+    @Column(nullable = false)
+    private Double availableQuantity;
+
+    @Enumerated(EnumType.STRING)
+    private ResourceStatus status;
+
+    @CreationTimestamp
+    private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    private LocalDateTime updatedAt;
+}
+```
+
+---
+
+# 6. Updated Infrastructure Entity
+
+```java
+package com.greengov.resourceinfra.entity;
+
+import com.greengov.resourceinfra.enums.InfrastructureStatus;
+import com.greengov.resourceinfra.enums.InfrastructureType;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "infrastructure")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class Infrastructure {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long infraId;
+
+    private Long projectId;
+
+    @Column(nullable = false)
+    private String infrastructureName;
+
+    @Enumerated(EnumType.STRING)
+    private InfrastructureType type;
+
+    @Column(nullable = false)
+    private String location;
+
+    @Column(nullable = false)
+    private Double capacity;
+
+    private Double utilizedCapacity;
+
+    @Enumerated(EnumType.STRING)
+    private InfrastructureStatus status;
+
+    @CreationTimestamp
+    private LocalDateTime createdAt;
+
+    @UpdateTimestamp
+    private LocalDateTime updatedAt;
+}
+```
+
+---
+
+# 7. Resource Allocation History Entity
+
+```java
+package com.greengov.resourceinfra.entity;
+
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "resource_allocation_history")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ResourceAllocationHistory {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long allocationId;
+
+    private Long resourceId;
+
+    private Double allocatedQuantity;
+
+    private String remarks;
+
+    private LocalDateTime allocatedDate;
+}
+```
+
+---
+
+# 8. CreateResourceRequest DTO
+
+```java
+package com.greengov.resourceinfra.dto.request;
+
+import com.greengov.resourceinfra.enums.ResourceType;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import lombok.Data;
+
+@Data
+public class CreateResourceRequest {
+
+    @NotNull
+    private Long projectId;
+
+    @NotBlank
+    private String resourceName;
+
+    @NotNull
+    private ResourceType type;
+
+    @NotNull
+    @Positive
+    private Double totalQuantity;
+}
+```
+
+---
+
+# 9. AllocateResourceRequest DTO
+
+```java
+package com.greengov.resourceinfra.dto.request;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import lombok.Data;
+
+@Data
+public class AllocateResourceRequest {
+
+    @NotNull
+    @Positive
+    private Double allocationQuantity;
+
+    private String remarks;
+}
+```
+
+---
+
+# 10. Updated Resource Service
+
+```java
+package com.greengov.resourceinfra.service;
+
+import com.greengov.resourceinfra.dto.request.AllocateResourceRequest;
+import com.greengov.resourceinfra.dto.request.CreateResourceRequest;
+import com.greengov.resourceinfra.entity.Resource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+public interface ResourceService {
+
+    Resource createResource(CreateResourceRequest request);
+
+    Resource allocateResource(Long resourceId,
+                              AllocateResourceRequest request);
+
+    Page<Resource> getAllResources(Pageable pageable);
+
+    Resource getResourceById(Long resourceId);
+
+    void deleteResource(Long resourceId);
+}
+```
+
+---
+
+# 11. Updated Resource Service Implementation
+
+```java
+package com.greengov.resourceinfra.service.impl;
+
+import com.greengov.resourceinfra.dto.request.AllocateResourceRequest;
+import com.greengov.resourceinfra.dto.request.CreateResourceRequest;
+import com.greengov.resourceinfra.entity.Resource;
+import com.greengov.resourceinfra.entity.ResourceAllocationHistory;
+import com.greengov.resourceinfra.enums.ResourceStatus;
+import com.greengov.resourceinfra.exception.ResourceNotFoundException;
+import com.greengov.resourceinfra.repository.ResourceAllocationHistoryRepository;
+import com.greengov.resourceinfra.repository.ResourceRepository;
+import com.greengov.resourceinfra.service.ResourceService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+
+@Service
+@RequiredArgsConstructor
+public class ResourceServiceImpl implements ResourceService {
+
+    private final ResourceRepository resourceRepository;
+    private final ResourceAllocationHistoryRepository allocationHistoryRepository;
+
+    @Override
+    @Transactional
+    public Resource createResource(CreateResourceRequest request) {
+
+        Resource resource = Resource.builder()
+                .projectId(request.getProjectId())
+                .resourceName(request.getResourceName())
+                .type(request.getType())
+                .totalQuantity(request.getTotalQuantity())
+                .availableQuantity(request.getTotalQuantity())
+                .status(ResourceStatus.AVAILABLE)
+                .build();
+
+        return resourceRepository.save(resource);
+    }
+
+    @Override
+    @Transactional
+    public Resource allocateResource(Long resourceId,
+                                     AllocateResourceRequest request) {
+
+        Resource resource = resourceRepository.findById(resourceId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Resource not found"));
+
+        if(request.getAllocationQuantity() > resource.getAvailableQuantity()) {
+            throw new RuntimeException("Insufficient quantity available");
+        }
+
+        Double remainingQuantity = resource.getAvailableQuantity()
+                - request.getAllocationQuantity();
+
+        resource.setAvailableQuantity(remainingQuantity);
+
+        if(remainingQuantity == 0) {
+            resource.setStatus(ResourceStatus.EXHAUSTED);
+        } else {
+            resource.setStatus(ResourceStatus.ALLOCATED);
+        }
+
+        Resource updatedResource = resourceRepository.save(resource);
+
+        ResourceAllocationHistory history =
+                ResourceAllocationHistory.builder()
+                        .resourceId(resourceId)
+                        .allocatedQuantity(request.getAllocationQuantity())
+                        .remarks(request.getRemarks())
+                        .allocatedDate(LocalDateTime.now())
+                        .build();
+
+        allocationHistoryRepository.save(history);
+
+        return updatedResource;
+    }
+
+    @Override
+    public Page<Resource> getAllResources(Pageable pageable) {
+        return resourceRepository.findAll(pageable);
+    }
+
+    @Override
+    public Resource getResourceById(Long resourceId) {
+        return resourceRepository.findById(resourceId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Resource not found"));
+    }
+
+    @Override
+    public void deleteResource(Long resourceId) {
+
+        Resource resource = resourceRepository.findById(resourceId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Resource not found"));
+
+        resourceRepository.delete(resource);
+    }
+}
+```
+
+---
+
+# 12. Resource Repository
+
+```java
+package com.greengov.resourceinfra.repository;
+
+import com.greengov.resourceinfra.entity.Resource;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface ResourceRepository extends JpaRepository<Resource, Long> {
+}
+```
+
+---
+
+# 13. Allocation History Repository
+
+```java
+package com.greengov.resourceinfra.repository;
+
+import com.greengov.resourceinfra.entity.ResourceAllocationHistory;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface ResourceAllocationHistoryRepository
+        extends JpaRepository<ResourceAllocationHistory, Long> {
+}
+```
+
+---
+
+# 14. Global Exception Handler
+
+```java
+package com.greengov.resourceinfra.exception;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<String> handleResourceNotFound(
+            ResourceNotFoundException ex) {
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ex.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> handleValidation(
+            MethodArgumentNotValidException ex) {
+
+        Map<String, String> errors = new HashMap<>();
+
+        ex.getBindingResult().getFieldErrors().forEach(error ->
+                errors.put(error.getField(), error.getDefaultMessage()));
+
+        return ResponseEntity.badRequest().body(errors);
+    }
+}
+```
+
+---
+
+# 15. Updated Controller
+
+```java
+package com.greengov.resourceinfra.controller;
+
+import com.greengov.resourceinfra.dto.request.AllocateResourceRequest;
+import com.greengov.resourceinfra.dto.request.CreateResourceRequest;
+import com.greengov.resourceinfra.entity.Resource;
+import com.greengov.resourceinfra.service.ResourceService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/resources")
+@RequiredArgsConstructor
+public class ResourceController {
+
+    private final ResourceService resourceService;
+
+    @PostMapping
+    public ResponseEntity<Resource> createResource(
+            @Valid @RequestBody CreateResourceRequest request) {
+
+        return ResponseEntity.ok(
+                resourceService.createResource(request));
+    }
+
+    @PutMapping("/{resourceId}/allocate")
+    public ResponseEntity<Resource> allocateResource(
+            @PathVariable Long resourceId,
+            @Valid @RequestBody AllocateResourceRequest request) {
+
+        return ResponseEntity.ok(
+                resourceService.allocateResource(resourceId, request));
+    }
+
+    @GetMapping
+    public ResponseEntity<Page<Resource>> getAllResources(
+            Pageable pageable) {
+
+        return ResponseEntity.ok(
+                resourceService.getAllResources(pageable));
+    }
+
+    @GetMapping("/{resourceId}")
+    public ResponseEntity<Resource> getResourceById(
+            @PathVariable Long resourceId) {
+
+        return ResponseEntity.ok(
+                resourceService.getResourceById(resourceId));
+    }
+
+    @DeleteMapping("/{resourceId}")
+    public ResponseEntity<String> deleteResource(
+            @PathVariable Long resourceId) {
+
+        resourceService.deleteResource(resourceId);
+
+        return ResponseEntity.ok("Resource deleted successfully");
+    }
+}
+```
+
+---
+
+# 16. SQL Tables
+
+## Resources
+
+```sql
+CREATE TABLE resources (
+    resource_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    project_id BIGINT,
+    resource_name VARCHAR(255) NOT NULL,
+    type VARCHAR(50),
+    total_quantity DOUBLE NOT NULL,
+    available_quantity DOUBLE NOT NULL,
+    status VARCHAR(50),
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+);
+```
+
+---
+
+## Infrastructure
+
+```sql
+CREATE TABLE infrastructure (
+    infra_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    project_id BIGINT,
+    infrastructure_name VARCHAR(255) NOT NULL,
+    type VARCHAR(50),
+    location VARCHAR(255),
+    capacity DOUBLE,
+    utilized_capacity DOUBLE,
+    status VARCHAR(50),
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+);
+```
+
+---
+
+## Allocation History
+
+```sql
+CREATE TABLE resource_allocation_history (
+    allocation_id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    resource_id BIGINT,
+    allocated_quantity DOUBLE,
+    remarks VARCHAR(255),
+    allocated_date TIMESTAMP
+);
+```
+
+---
+
+# 17. Recommended Final Features For Fresher Level
+
+Keep only these:
+
+* CRUD APIs
+* Allocation Logic
+* Validation
+* Global Exception Handler
+* Pagination
+* Allocation History
+* Feign Client Notification
+* Enums
+* Timestamps
+
+This is enough to make your project look clean, scalable, and interview-ready without becoming overcomplicated.
